@@ -115,5 +115,6 @@ export function SavedLessons({onClone,onLogin}:{
         </div>
       </article>)}
     </>}
+    <p className="note"><a href="/privacy" style={{textDecoration:"underline"}}>개인정보 처리방침</a></p>
   </section>;
 }
