@@ -10,3 +10,17 @@ body{background:#111012 url('/art/charcoal-stone.webp') center top/780px auto;co
 @media(max-width:700px){.challenge-hero{height:300px;margin-top:18px}.hero-art{object-position:50% 44%}.hero-caption{bottom:19px;left:10px;right:10px}.hero-caption p{font-size:.83rem;letter-spacing:0}.challenge-label{font-size:8px;letter-spacing:.16em}.mission-steps>span{padding:13px 8px;text-align:center;font-size:.85rem}.mission-steps b{margin-right:5px;font-size:1.05rem}.mission-steps small{margin:5px 0 0;font-size:.63rem;line-height:1.5}.brand{font-size:1.35rem}.tag{font-size:.66rem}.board-area{padding:10px}.board-header{margin-bottom:15px}.board-cell .card-face b{font-size:clamp(1.05rem,5vw,1.65rem)}.mini-cards .card-face b{font-size:1.05rem}.panel{padding:20px}.guide .sample-cards{gap:10px}.room-heading h1{font-family:inherit}.board-top>span:nth-child(2){font-size:.65rem}}
 @media(prefers-reduced-motion:no-preference){.challenge-hero{animation:challenge-reveal .8s ease-out}@keyframes challenge-reveal{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}}
 }
+
+.teacher-account {margin-block:1.4rem; overflow-wrap:anywhere;}
+.teacher-account article {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid #93675466;padding:16px 0;}
+.teacher-account p,.roster p {margin:8px 0 14px;line-height:1.65;}
+.teacher-account details,.roster details {padding:12px 0;}
+.teacher-account summary,.roster summary {cursor:pointer;padding-block:8px;font-weight:700;}
+.teacher-account form {max-width:560px;}
+.teacher-account .button-row {align-items:center;flex-wrap:wrap;}
+.teacher-account .ar-entry {width:auto;margin:0;padding:10px 20px;}
+.roster select {font:inherit;color:inherit;background:#251c1d;border:1px solid #976e62;border-radius:6px;padding:10px;}
+.roster option {color:#fff;background:#251c1d;}
+.roster .button-row button {flex:1;}
+.roster .names-grid {max-height:290px;overflow-y:auto;}
+#new-lesson:has(aside:only-child) {grid-template-columns:1fr;}

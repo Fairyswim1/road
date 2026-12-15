@@ -1,5 +1,6 @@
-import { env } from "cloudflare:workers";
-import { database } from "@/db/raw";
+import { sameOrigin, teacher } from "@/lib/teacher";
+import { env } from "@/db/assets";
+import { db } from "@/db/raw";
 export const dynamic = "force-dynamic";
 type Team = { id: string; name: string; token: string };
 type Trial = { id: string; admin_hash: string; label: string; teams: string; winner: string | null; claimed_at: number | null };
@@ -11,7 +12,7 @@ function fail(message: string, status = 400): never { throw new TrialError(messa
 const error = (e: unknown) => json({ error: e instanceof TrialError ? e.message : "저장소에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요." }, e instanceof TrialError ? e.status : 500);
 async function authorized(req: Request, id: string) {
   if (!/^[a-f0-9]{32}$/.test(id)) fail("테스트 링크가 올바르지 않습니다.", 404);
-  const row = await database().prepare("SELECT * FROM ar_trials WHERE id = ?").bind(id).first<Trial>();
+  const sql=await db();const row = (await sql<Trial[]>`SELECT * FROM ar_trials WHERE id = ${id}`)[0];
   if (!row) fail("테스트를 찾지 못했습니다.", 404);
   const token = req.headers.get("authorization")?.replace(/^Bearer /, "") || "";
   const admin = await hash(token) === row.admin_hash;
@@ -41,9 +42,10 @@ export async function GET(req: Request) {
 }
 export async function POST(req: Request) {
   try {
-    if (req.headers.get("origin") && req.headers.get("origin") !== new URL(req.url).origin) fail("허용되지 않은 요청입니다.", 403);
+    if (req.headers.get("origin") && !sameOrigin(req)) fail("허용되지 않은 요청입니다.", 403);
     const action = new URL(req.url).searchParams.get("action");
     if (action === "create") {
+      if (!await teacher(req)) fail("교사 로그인 후 등록해주세요.",403);
       if (Number(req.headers.get("content-length") || 0) > 8_000_000) fail("사진 파일이 너무 큽니다.", 413);
       // Bound the body even for requests without Content-Length.
       const reader = req.body?.getReader(); if (!reader) fail("사진을 등록하세요.");
@@ -61,7 +63,7 @@ export async function POST(req: Request) {
       await env.BUCKET.put(`ar-trials/${id}/target`, await target.arrayBuffer());
       await env.BUCKET.put(`ar-trials/${id}/photo`, await photo.arrayBuffer(), { httpMetadata: { contentType: "image/jpeg" } });
       try {
-        await database().prepare("INSERT INTO ar_trials (id, admin_hash, label, teams, created_at) VALUES (?, ?, ?, ?, ?)").bind(id, await hash(adminToken), label.trim(), JSON.stringify(teams), Date.now()).run();
+        const sql=await db();await sql`INSERT INTO ar_trials (id, admin_hash, label, teams, created_at) VALUES (${id}, ${await hash(adminToken)}, ${label.trim()}, ${JSON.stringify(teams)}, ${Date.now()})`;
       } catch (e) { await env.BUCKET.delete([`ar-trials/${id}/target`, `ar-trials/${id}/photo`]); throw e; }
       return json({ id, adminToken });
     }
@@ -69,14 +71,14 @@ export async function POST(req: Request) {
     const body = JSON.parse(raw), a = await authorized(req, body.id || "");
     if (action === "claim") {
       if (!a.team || a.admin) fail("모둠 링크에서 획득하세요.", 403);
-      const result = await database().prepare("UPDATE ar_trials SET winner = ?, claimed_at = ? WHERE id = ? AND winner IS NULL").bind(a.team.id, Date.now(), a.row.id).run();
+      const sql=await db();const result = await sql`UPDATE ar_trials SET winner = ${a.team.id}, claimed_at = ${Date.now()} WHERE id = ${a.row.id} AND winner IS NULL`;
       const latest = await authorized(req, a.row.id);
-      if (!result.meta.changes && latest.row.winner !== a.team.id) return json({ ...view(latest), error: "다른 모둠이 먼저 획득했습니다." }, 409);
+      if (!result.count && latest.row.winner !== a.team.id) return json({ ...view(latest), error: "다른 모둠이 먼저 획득했습니다." }, 409);
       return json(view(latest));
     }
     if (action === "reset") {
       if (!a.admin) fail("교사만 다시 숨길 수 있습니다.", 403);
-      await database().prepare("UPDATE ar_trials SET winner = NULL, claimed_at = NULL WHERE id = ?").bind(a.row.id).run();
+      const sql=await db();await sql`UPDATE ar_trials SET winner = NULL, claimed_at = NULL WHERE id = ${a.row.id}`;
       return json(view(await authorized(req, a.row.id)));
     }
     fail("지원하지 않는 동작입니다.");

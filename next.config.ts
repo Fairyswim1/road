@@ -1,8 +1,9 @@
 import type { NextConfig } from "next";
 
-const nextConfig: NextConfig = {
-  // Vinext applies this limit to multipart POSTs before route dispatch, too.
-  experimental: { serverActions: { bodySizeLimit: "16mb" } },
+const config: NextConfig = {
+  outputFileTracingIncludes: { "/api/problem-bank": ["./public/bank-assets/*.bin"] },
+  async rewrites() {
+    return ["ar-game","ar-lab"].map(path=>({source:"/"+path,destination:"/"+path+".html"}));
+  },
 };
-
-export default nextConfig;
+export default config;

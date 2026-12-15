@@ -7,8 +7,9 @@ const moved=dropCard(first,'a',35);assert.equal(moved[0],null);assert.equal(move
 const replaced=dropCard(moved,'b',35);assert.equal(replaced.filter(Boolean).length,1);assert.equal(replaced[35],'b');
 assert.ok(dropCard(replaced,'b','inventory').every(x=>x===null));assert.deepEqual(dropCard(replaced,'b',35),replaced);
 assert.throws(()=>dropCard(empty(),'a',36));assert.throws(()=>dropCard(empty(),'a',-1));
-const base='http://127.0.0.1:5173';
-async function post(body,token){const r=await fetch(base+'/api/game',{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});return {status:r.status,data:await r.json()};}
+const base=process.env.TEST_ROAD_URL||'http://127.0.0.1:5173';
+const auth=process.env.TEST_ROAD_COOKIE?{Cookie:process.env.TEST_ROAD_COOKIE}:{};
+async function post(body,token){const r=await fetch(base+'/api/game',{method:'POST',headers:{...auth,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});return {status:r.status,data:await r.json()};}
 const made=await post({action:'create',title:'드래그 배치 테스트',names:['테스트 모둠','대기 모둠'],pin:'246810',cardCount:60,searchMinutes:20,solveMinutes:10,allNumbers:false});assert.equal(made.status,200);
 const {id,adminToken,game:g}=made.data,t=g.teams[0],ids=g.cards.slice(0,3).map(c=>c.id);
 const call=(action,extra={},token=adminToken)=>post({id,action,...extra},token);
@@ -21,5 +22,5 @@ board=dropCard(board,ids[1],1);assert.equal((await call('board',{teamId:t.id,boa
 board=dropCard(board,ids[1],'inventory');assert.equal((await call('board',{teamId:t.id,board,boardVersion:3})).status,200);
 await call('submit',{teamId:t.id,incomplete:true});assert.equal((await call('board',{teamId:t.id,board:dropCard(empty(),ids[0],0),boardVersion:4})).status,409);
 assert.equal((await call('practice',{teamId:t.id,board:dropCard(empty(),ids[0],0),boardVersion:0},t.token)).status,409);
-fs.writeFileSync('.sites-runtime/drag-ui.json',JSON.stringify({id,adminToken,token:t.token,ids}));
+if(!process.env.TEST_ROAD_COOKIE)fs.writeFileSync('.sites-runtime/drag-ui.json',JSON.stringify({id,adminToken,token:t.token,ids}));
 console.log('PASS card placement, movement, replacement, inventory return, immutable input, official board save and stale-version rejection, submitted-board lock, legacy shared-practice write rejected');

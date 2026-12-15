@@ -20,12 +20,13 @@ assert.equal(cleanPracticeBoard([],owned).length,36);
 const denied={getItem(){throw Error('blocked')},setItem(){throw Error('quota')}};
 assert.deepEqual(loadPrivatePractice(denied,key,owned,old),old);assert.equal(savePrivatePractice(denied,key,draft),false);
 console.log('PASS independent device storage, per-lesson/team isolation, reload restoration, private clearing, one-time legacy copy, malformed/foreign/duplicate cards, unavailable-storage fallback');
-const base='http://127.0.0.1:5173';
-async function call(body,token){const r=await fetch(base+'/api/game',{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});return {status:r.status,data:await r.json()};}
+const base=process.env.TEST_ROAD_URL||'http://127.0.0.1:5173';
+const auth=process.env.TEST_ROAD_COOKIE?{Cookie:process.env.TEST_ROAD_COOKIE}:{};
+async function call(body,token){const r=await fetch(base+'/api/game',{method:'POST',headers:{...auth,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});return {status:r.status,data:await r.json()};}
 const made=await call({action:'create',title:'개인 연습판 · 스크롤 확인',names:['연습 1모둠','다른 모둠'],pin:'246810',cardCount:60,searchMinutes:30,solveMinutes:10,allNumbers:false});
 assert.equal(made.status,200);const {id,adminToken,game:g}=made.data,t=g.teams[0],ids=g.cards.map(c=>c.id);
 const request=(action,extra={},token=adminToken)=>call({action,id,...extra},token);
-const state=()=>fetch(base+'/api/game?id='+id,{headers:{Authorization:'Bearer '+adminToken}}).then(r=>r.json());
+const state=()=>fetch(base+'/api/game?id='+id,{headers:{...auth,Authorization:'Bearer '+adminToken}}).then(r=>r.json());
 assert.equal((await request('start')).status,200);
 for(const c of g.cards.slice(0,40))assert.equal((await request('claim',{code:c.secret},t.token)).status,200);
 const before=await state(),board=empty();board[0]=ids[0];
@@ -39,5 +40,5 @@ assert.equal((await request('board',{teamId:t.id,board,boardVersion:0})).status,
 assert.equal((await request('submit',{teamId:t.id,incomplete:true})).status,200);
 assert.equal((await request('practice',{teamId:t.id,board:empty(),boardVersion:0},t.token)).status,409);
 const final=await state();assert.deepEqual(final.game.teams[0].board,board);assert.equal(final.game.teams[0].status,'submitted');assert.equal(final.game.teams[0].practiceBoard,undefined);
-mkdirSync('.sites-runtime',{recursive:true});writeFileSync('.sites-runtime/private-practice-ui.json',JSON.stringify({id,adminToken,token:t.token,teamId:t.id,ids}));
+if(!process.env.TEST_ROAD_COOKIE){mkdirSync('.sites-runtime',{recursive:true});writeFileSync('.sites-runtime/private-practice-ui.json',JSON.stringify({id,adminToken,token:t.token,teamId:t.id,ids}));}
 console.log('PASS old shared writes blocked without mutation, official teacher board/submission unchanged, student official-write protection');

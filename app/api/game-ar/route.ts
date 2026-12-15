@@ -1,11 +1,12 @@
-import { env } from "cloudflare:workers";
-import { database } from "@/db/raw";
+import { sameOrigin, owns } from "@/lib/teacher";
+import { env } from "@/db/assets";
+import { db } from "@/db/raw";
 import { hasClaimedAtTarget, type Game, type ArSetup } from "@/lib/game";
 import { answersEquivalent } from "@/lib/math-answer";
 import { findProblem } from '@/lib/problem-bank';
 import { imageHash,bankIdForImage,targetProblem,duplicateProblem } from '@/lib/problem-bank-usage';
 export const dynamic="force-dynamic";
-type Row={id:string;admin_hash:string;state:string;revision:number};
+type Row={id:string;owner_id:string;state:string;revision:number};
 class ApiError extends Error{constructor(message:string,public status=400){super(message);}}
 function fail(message:string,status=400):never{throw new ApiError(message,status);}
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
@@ -37,9 +38,9 @@ async function discovered(a:Awaited<ReturnType<typeof auth>>,targetId:string){
 async function auth(req:Request){
  const id=new URL(req.url).searchParams.get("id")||"";
  if(!/^[a-f0-9]{32}$/.test(id))fail("수업 링크를 확인해주세요.",404);
- const row=await database().prepare("SELECT id,admin_hash,state,revision FROM games WHERE id=?").bind(id).first<Row>();if(!row)fail("수업을 찾을 수 없어요.",404);
+ const sql=await db();const row=(await sql<Row[]>`SELECT id,owner_id,state,revision FROM games WHERE id=${id}`)[0];if(!row)fail("수업을 찾을 수 없어요.",404);
  const token=req.headers.get("authorization")?.replace(/^Bearer /,"")||"";
- const g:Game=JSON.parse(row.state),admin=await hash(new TextEncoder().encode(token))===row.admin_hash,team=g.teams.find(t=>t.token===token);
+ const g:Game=JSON.parse(row.state),admin=await owns(req,row.owner_id),team=g.teams.find(t=>t.token===token);
  if(!admin&&!team)fail("접근 권한이 없어요.",403);
  if(g.mode!=="ar"||!g.ar)fail("AR 수업이 아니에요.");
  return {row,g,ar:g.ar,admin,team};
@@ -48,8 +49,8 @@ function canAppend(g:Game){return g.phase==="search"&&(g.searchPausedMs!=null||!
 function searching(a:Awaited<ReturnType<typeof auth>>){if(a.g.searchPausedMs!=null)fail("수색이 일시 정지됐어요. 선생님이 재개할 때까지 기다려주세요.",409);if(a.g.phase!=="search"||!a.g.searchEndsAt||a.g.searchEndsAt<=Date.now()||(!a.admin&&a.team?.status!=="searching"))fail("수색이 종료됐어요. 보관함으로 돌아가주세요.",409);}
 async function save(a:Awaited<ReturnType<typeof auth>>,next:ArSetup){
  a.g.ar=next;
- const r=await database().prepare("UPDATE games SET state=?,revision=revision+1 WHERE id=? AND revision=?").bind(JSON.stringify(a.g),a.row.id,a.row.revision).run();
- if(!r.meta.changes)fail("다른 화면에서 설정이 변경됐어요. 새로고침 후 다시 시도해주세요.",409);
+ const sql=await db();const r=await sql`UPDATE games SET state=${JSON.stringify(a.g)},revision=revision+1 WHERE id=${a.row.id} AND revision=${a.row.revision}`;
+ if(!r.count)fail("다른 화면에서 설정이 변경됐어요. 새로고침 후 다시 시도해주세요.",409);
 }
 function error(e:unknown){return json({error:e instanceof ApiError?e.message:"저장하지 못했어요. 연결을 확인하고 다시 시도해주세요."},e instanceof ApiError?e.status:503);}
 export async function GET(req:Request){try{
@@ -82,10 +83,10 @@ export async function GET(req:Request){try{
  return new Response(o.body,{headers:{"Content-Type":(asset==="photo"||asset==="problem")?(o.httpMetadata?.contentType||"image/jpeg"):"application/octet-stream","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
  }catch(e){return error(e);}}
 export async function POST(req:Request){try{
- if(req.headers.get("origin")&&req.headers.get("origin")!==new URL(req.url).origin)fail("허용되지 않은 요청입니다.",403);
+ if(req.headers.get("origin")&&!sameOrigin(req))fail("허용되지 않은 요청입니다.",403);
  const a=await auth(req),action=new URL(req.url).searchParams.get("action");
  if(action==="discover"){
-  searching(a);if(!a.team||a.admin)fail("모둠 링크로 접속하세요.",403);
+  searching(a);if(!a.team||a.admin)fail("학생 링크로 접속하세요.",403);
   const raw=await req.text();if(raw.length>300)fail("요청이 너무 큽니다.");const b=JSON.parse(raw);
   // Question only until this team's answer is verified. Exhausted targets reveal nothing.
   return json(await discovered(a,b.targetId));
@@ -93,8 +94,9 @@ export async function POST(req:Request){try{
  if(action==="answer"){
   const raw=await req.text();if(raw.length>500)fail("입력한 답이 너무 깁니다.");const b=JSON.parse(raw);
   if(typeof b.answer!=="string"||b.answer.length>100||!normalize(b.answer))fail("답을 입력해주세요.");
-  for(let retry=0;retry<6;retry++){
-   const current=retry?await auth(req):a;searching(current);if(!current.team||current.admin)fail("모둠 링크로 접속하세요.",403);
+  for(let retry=0;retry<24;retry++){
+   if(retry)await new Promise(resolve=>setTimeout(resolve,Math.random()*Math.min(500,retry*60)));
+   const current=retry?await auth(req):a;searching(current);if(!current.team||current.admin)fail("학생 링크로 접속하세요.",403);
    const target=current.ar.targets.find(t=>t.id===b.targetId);
    if(target&&hasClaimedAtTarget(current.g,target,current.team.id))return json(await discovered(current,target.id));
    if(!target||!current.g.cards.some(c=>target.cards.includes(c.id)&&!c.owner))return json(await discovered(current,b.targetId));
@@ -138,7 +140,7 @@ export async function POST(req:Request){try{
     try{await save(current,{...current.ar,version:current.ar.version+1,ready:!!manifestKey,bundle:manifestKey,targets});return json({ok:true});}
     catch(e){if(!(e instanceof ApiError)||e.status!==409)throw e;}
    }
-   fail("다른 모둠의 기록을 저장 중입니다. 잠시 후 다시 해제해주세요.",409);
+   fail("다른 참가자의 기록을 저장 중입니다. 잠시 후 다시 해제해주세요.",409);
   }catch(e){if(manifestKey)await env.BUCKET.delete(manifestKey);throw e;}
  }
  if(action==="problem"){
@@ -172,7 +174,7 @@ export async function POST(req:Request){try{
   let locationNumber=a.ar.targets.length+1;
   while(usedLabels.has(`장소 ${locationNumber}`))locationNumber++;
   const locationLabel=label.trim()||`장소 ${locationNumber}`;
-  if(!Array.isArray(ids)||!ids.length||ids.length>30||new Set(ids).size!==ids.length||ids.some(id=>typeof id!=="string"||!a.g.cards.some(c=>c.id===id)||a.ar.targets.some(t=>t.cards.includes(id))))fail("아직 배치하지 않은 카드를 1~30장 선택해주세요.");
+  if(!Array.isArray(ids)||!ids.length||ids.length>40||new Set(ids).size!==ids.length||ids.some(id=>typeof id!=="string"||!a.g.cards.some(c=>c.id===id)||a.ar.targets.some(t=>t.cards.includes(id))))fail("아직 배치하지 않은 카드를 1~40장 선택해주세요.");
   const photoBytes=await photo.arrayBuffer(),photoHash=await hash(photoBytes);
   if(a.ar.targets.some(t=>t.photoHash===photoHash))fail("이미 등록한 사진입니다. 서로 다른 물건을 사용해주세요.");
   await env.BUCKET.put(`${key}/photo`,photoBytes,{httpMetadata:{contentType:"image/jpeg"}});await env.BUCKET.put(`${key}/target`,await target.arrayBuffer());
@@ -195,7 +197,7 @@ export async function POST(req:Request){try{
     try{await save(current,{...current.ar,version:current.ar.version+1,ready:!!manifestKey,bundle:manifestKey||null,targets:[...current.ar.targets,added]});saved=true;break;}
     catch(e){if(!(e instanceof ApiError)||e.status!==409)throw e;}
    }
-   if(!saved)fail("다른 모둠의 기록을 저장 중입니다. 잠시 후 다시 등록해주세요.",409);
+   if(!saved)fail("다른 참가자의 기록을 저장 중입니다. 잠시 후 다시 등록해주세요.",409);
   }catch(e){await env.BUCKET.delete([`${key}/photo`,`${key}/target`,`${key}/problem`,...(manifestKey?[manifestKey]:[])]);throw e;}
  }
  return json({ok:true});

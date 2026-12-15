@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 // Server-only catalog. Content keys never leave authenticated server routes.
 import entries from './problem-bank-data.json';
 export type BankSummary={id:string;subject:string;unit:string;title:string;difficulty:string;minutes:number;familyId?:string;variant?:number;origin?:string;edition?:string;sourceCode?:string};
@@ -9,12 +11,10 @@ export const findProblem=(id:string)=>byId.get(id);
 export function problemSummary(p:BankSummary):BankSummary{return {id:p.id,subject:p.subject,unit:p.unit,title:p.title,difficulty:p.difficulty,minutes:p.minutes,familyId:p.familyId,variant:p.variant,origin:p.origin,edition:p.edition,sourceCode:p.sourceCode};}
 const cache=new Map<string,Promise<BankProblem>>();
 // Public assets contain only compressed ciphertext. Decryption runs after teacher authorization.
-export async function loadProblem(p:BankIndex,origin:string):Promise<BankProblem>{
+export async function loadProblem(p:BankIndex):Promise<BankProblem>{
  const cached=cache.get(p.asset);if(cached)return cached;
  const pending=(async()=>{
-  const response=await fetch(new URL('/bank-assets/'+p.asset+'.bin',origin));
-  if(!response.ok)throw Error('bank asset unavailable');
-  const packed=await response.arrayBuffer();if(packed.byteLength>2000000||packed.byteLength<28)throw Error('asset size');
+  const packed=new Uint8Array(await readFile(join(process.cwd(),'public','bank-assets',p.asset+'.bin'))).buffer;if(packed.byteLength>2000000||packed.byteLength<28)throw Error('asset size');
   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',packed))).map(n=>n.toString(16).padStart(2,'0')).join('');
   if(digest!==p.asset)throw Error('asset integrity');
   const key=await crypto.subtle.importKey('raw',Uint8Array.from(atob(p.key),c=>c.charCodeAt(0)),{name:'AES-GCM'},false,['decrypt']);

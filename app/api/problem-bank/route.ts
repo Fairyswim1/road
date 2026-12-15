@@ -1,4 +1,5 @@
-import { database } from '@/db/raw';
+import { owns } from "@/lib/teacher";
+import { db } from '@/db/raw';
 import { problemBank,findProblem,problemSummary,loadProblem } from '@/lib/problem-bank';
 import { usedProblems } from '@/lib/problem-bank-usage';
 import type { Game } from '@/lib/game';
@@ -10,13 +11,12 @@ export async function GET(req:Request){
   const url=new URL(req.url),id=url.searchParams.get('id')||'';
   const token=req.headers.get('authorization')?.replace(/^Bearer /,'')||'';
   if(!/^[a-f0-9]{32}$/.test(id)||!token)return json({error:'교사 수업 링크에서 문제은행을 열어주세요.'},403);
-  const row=await database().prepare('SELECT admin_hash,state FROM games WHERE id=?').bind(id).first<{admin_hash:string;state:string}>();
-  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token)))).map(n=>n.toString(16).padStart(2,'0')).join('');
-  if(!row||row.admin_hash!==hash)return json({error:'문제은행은 교사만 열 수 있어요.'},403);
+  const sql=await db();const row=(await sql<{owner_id:string;state:string}[]>`SELECT owner_id,state FROM games WHERE id=${id}`)[0];
+  if(!row||!await owns(req,row.owner_id))return json({error:'문제은행은 교사만 열 수 있어요.'},403);
   const key=url.searchParams.get('image')||url.searchParams.get('entry');
   if(!key){const game=JSON.parse(row.state) as Game,used=await usedProblems(game.ar?.targets||[],url.searchParams.get('excludeTarget')||'');return json({count:problemBank.length,problems:problemBank.map(p=>({...problemSummary(p),inUse:used.has(p.id)}))});}
   const entry=findProblem(key);if(!entry)return json({error:'문제를 찾을 수 없어요.'},404);
-  const problem=await loadProblem(entry,url.origin);
+  const problem=await loadProblem(entry);
   if(url.searchParams.has('image')){
    const data=problem.image;if(!data)return json({error:'문제 이미지를 찾을 수 없어요.'},404);
    const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));

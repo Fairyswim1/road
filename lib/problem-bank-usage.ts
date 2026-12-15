@@ -1,4 +1,4 @@
-import { env } from 'cloudflare:workers';
+import { env } from '@/db/assets';
 import { problemBank, findProblem } from './problem-bank';
 import type { ArTarget } from './game';
 
