@@ -14,9 +14,8 @@ body{background:#111012 url('/art/charcoal-stone.webp') center top/780px auto;co
 .teacher-account {margin-block:1.4rem; overflow-wrap:anywhere;}
 .teacher-account article {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid #93675466;padding:16px 0;}
 .teacher-account p,.roster p {margin:8px 0 14px;line-height:1.65;}
-.teacher-account details,.roster details {padding:12px 0;}
-.teacher-account summary,.roster summary {cursor:pointer;padding-block:8px;font-weight:700;}
-.teacher-account form {max-width:560px;}
+.roster details {padding:12px 0;}
+.roster summary {cursor:pointer;padding-block:8px;font-weight:700;}
 .teacher-account .button-row {align-items:center;flex-wrap:wrap;}
 .teacher-account .ar-entry {width:auto;margin:0;padding:10px 20px;}
 .roster select {font:inherit;color:inherit;background:#251c1d;border:1px solid #976e62;border-radius:6px;padding:10px;}
